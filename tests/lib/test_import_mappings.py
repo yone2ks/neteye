@@ -52,6 +52,18 @@ def test_arp_keeps_incomplete_entries(device_type, incomplete):
     assert normalize(incomplete) == "Incomplete"
 
 
+def test_nxos_transceiver_rows_without_a_transceiver_are_not_imported_as_serials():
+    # Every port without a transceiver is listed with an empty serial. Imported, they collapse
+    # into one blank serial row per node (the serial number is the import key).
+    mapper = ImportCommandMapper("cisco_nxos")
+    rows = [
+        {"interface": "Ethernet1/1", "status": "present", "type": "10Gbase-SR", "serial": "AGD1234ABCD", "product_id": ""},
+        {"interface": "Ethernet1/2", "status": "not present", "type": "", "serial": "", "product_id": ""},
+    ]
+    kept = mapper.filter_ignore_records("import_serial", "show interface transceiver", rows)
+    assert [row["interface"] for row in kept] == ["Ethernet1/1"]
+
+
 def test_nxos_interface_status_comes_from_the_link_state():
     # "status" in the ntc-templates output for NX-OS is the admin state (admin-up/admin-down);
     # the link state is the counterpart of the "status" column on IOS.
