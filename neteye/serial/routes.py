@@ -10,9 +10,18 @@ from neteye.extensions import db
 from neteye.node.models import Node
 
 from .forms import SerialForm
-from .models import Serial
+from .models import Serial, SerialValidationError
 
 serial_bp = bp_factory("serial")
+
+
+def _serial_fields_from_form():
+    return {
+        "node_id": request.form.get("node_id", ""),
+        "serial_number": request.form.get("serial_number", "").strip(),
+        "product_id": request.form.get("product_id", ""),
+        "description": request.form.get("description", ""),
+    }
 
 
 @serial_bp.route("")
@@ -57,12 +66,13 @@ def new():
 @serial_bp.route("/create", methods=["POST"])
 @auth_required()
 def create():
-    serial = Serial(
-        node_id=request.form["node_id"],
-        serial_number=request.form["serial_number"],
-        product_id=request.form["product_id"],
-        description=request.form["description"]
-    )
+    fields = _serial_fields_from_form()
+    try:
+        Serial.validate_fields(fields["node_id"], fields["serial_number"])
+    except SerialValidationError as err:
+        flash(str(err), "danger")
+        return render_template("serial/new.html", form=SerialForm(request.form))
+    serial = Serial(**fields)
     serial.add()
     return redirect(url_for("serial.index"))
 
@@ -95,13 +105,16 @@ def update(id):
     serial = Serial.get(id)
     if not serial:
         abort(404)
-    serial.node_id = request.form["node_id"]
-    serial.serial_number = request.form["serial_number"]
-    serial.product_id = request.form["product_id"]
-    serial.description = request.form["description"]
+    fields = _serial_fields_from_form()
+    try:
+        Serial.validate_fields(fields["node_id"], fields["serial_number"])
+    except SerialValidationError as err:
+        flash(str(err), "danger")
+        return redirect(url_for("serial.edit", id=id))
+    for name, value in fields.items():
+        setattr(serial, name, value)
     serial.commit()
     return redirect(url_for("serial.show", id=id))
-
 
 
 @serial_bp.route("/<id>/delete", methods=["POST"])
