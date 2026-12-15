@@ -7,6 +7,7 @@ from neteye.api.routes import AuthenticatedResource
 from neteye.extensions import api, db, ma
 from neteye.node.models import Node
 import neteye.node.routes as node_imports
+from neteye.lib.command_validation import InvalidCommandError
 from neteye.lib.import_command_mapper.import_command_mapper import NoParsedOutputError
 
 
@@ -99,13 +100,20 @@ command_model = nodes_api.model('Command', {
 })
 
 
+def _execute_command(execute):
+    try:
+        result = execute(api.payload["command"].strip(), current_user.email)
+    except InvalidCommandError as err:
+        abort(400, message=str(err))
+    return jsonify(result)
+
+
 @nodes_api.route("/<string:id>/command")
 class NodeResourceCommand(AuthenticatedResource):
     @nodes_api.expect(command_model, validate=True)
     def post(self, id):
         node = db.get_or_404(Node, id)
-        result = node.command(api.payload["command"], current_user.email)
-        return jsonify(result)
+        return _execute_command(node.command)
 
 
 @nodes_api.route("/<string:id>/raw_command")
@@ -113,8 +121,7 @@ class NodeResourceRawCommand(AuthenticatedResource):
     @nodes_api.expect(command_model, validate=True)
     def post(self, id):
         node = db.get_or_404(Node, id)
-        result = node.raw_command(api.payload["command"], current_user.email)
-        return jsonify(result)
+        return _execute_command(node.raw_command)
 
 
 @nodes_api.route("/<string:id>/import/node")

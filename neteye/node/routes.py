@@ -13,6 +13,7 @@ from neteye.arp_entry.models import ArpEntry
 from neteye.blueprints import bp_factory, root_bp
 from neteye.extensions import connection_pool, db, ntc_template_utils, settings
 from neteye.interface.models import Interface
+from neteye.lib.command_validation import InvalidCommandError
 from neteye.lib.import_command_mapper.import_command_mapper import (
     ForeignKeyNotFoundError,
     ImportCommandMapper,
@@ -452,6 +453,10 @@ def _execute_user_command(id, execute, label, parsed):
         if parsed and not isinstance(result, str):
             return render_template("node/parsed_command.html", result=result, command=command)
         return render_template("node/command.html", result=format_raw_output(result), command=command)
+    except InvalidCommandError as err:
+        logger.warning("Rejected %s for node %s: %s", label, id, err)
+        flash(str(err), "danger")
+        return redirect(url_for("node.show", id=id))
     except Exception as err:
         report_exception(err, f"Error executing {label} '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -706,7 +711,7 @@ def try_connect_node(ip_address):
                 password=cred["PASSWORD"],
                 enable=cred["ENABLE"],
             )
-            node.raw_command('\n')
+            node.open_connection()
             node.add()
             logger.info(f"Successfully connected to {ip_address}")
             return node
