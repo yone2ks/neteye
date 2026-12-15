@@ -2,6 +2,7 @@
 
 {% block javascript %}
 {{ super() }}
+<script src="{{ url_for('base.static', filename='js/post_event_stream.js') }}"></script>
 
 <script>
  $(document).ready(function(){
@@ -127,7 +128,7 @@
              probe:   $('#probe').val()
          });
 
-         es = new EventSource('{{ url_for("troubleshoot.traceroute_stream") }}?' + params.toString());
+         es = openPostEventStream('{{ url_for("troubleshoot.traceroute_stream") }}', params);
 
          // "partial" events: REPLACE partialText with the current hop-line state.
          // Because we replace (not append), consecutive partials never cascade.

@@ -10,6 +10,7 @@ from neteye.blueprints import bp_factory
 from neteye.extensions import settings
 from neteye.history.model_command_history import CommandHistory
 from neteye.interface.models import Interface
+from neteye.lib.command_validation import InvalidCommandError, validate_command_parameter
 from neteye.lib.troubleshoot_command_builder import (
     UnsupportedDeviceTypeError,
     get_interrupt_char,
@@ -53,6 +54,13 @@ def _sse_partial(text: str) -> str:
     appending, so consecutive partials never cascade into a single garbled line.
     """
     return f"event: partial\ndata: {text}\n\n"
+
+
+def _validate_parameters(dst_ip: str, src_ip: str | None, vrf: str | None) -> None:
+    """Reject values that would change the command they are placed in."""
+    validate_command_parameter("Destination IP", dst_ip)
+    validate_command_parameter("Source IP", src_ip)
+    validate_command_parameter("VRF", vrf)
 
 
 # ── Annotation helpers ────────────────────────────────────────────────
@@ -153,12 +161,18 @@ def ping_execute():
         return render_template("/troubleshoot/ping.html", form=form)
 
     node = form.src_node.data
-    dst_ip = form.dst_ip_address.data
+    dst_ip = form.dst_ip_address.data.strip()
     src_ip = form.src_ip_address.data or None
-    vrf = form.vrf.data or None
+    vrf = (form.vrf.data or "").strip() or None
     count = form.count.data
     timeout = form.timeout.data
     size = form.data_size.data
+
+    try:
+        _validate_parameters(dst_ip, src_ip, vrf)
+    except InvalidCommandError as err:
+        flash(str(err), "danger")
+        return render_template("/troubleshoot/ping.html", form=form)
 
     # Build the device-specific ping command.
     try:
@@ -208,22 +222,22 @@ def ping_execute():
     )
 
 
-@troubleshoot_bp.route("/ping/stream")
+@troubleshoot_bp.route("/ping/stream", methods=["POST"])
 @auth_required()
 def ping_stream():
     """Server-Sent Events endpoint for real-time ping output.
 
-    Accepts GET parameters: node_id, dst_ip, src_ip, vrf, count, timeout, size.
+    Accepts POST form parameters (POST so that auth_required() checks CSRF): node_id, dst_ip, src_ip, vrf, count, timeout, size.
     Uses a dedicated netmiko connection (not from the connection pool) so that
     write_channel/read_channel can be used without interfering with pooled connections.
     """
-    node_id = request.args.get("node_id", "").strip()
-    dst_ip = request.args.get("dst_ip", "").strip()
-    src_ip = request.args.get("src_ip", "").strip() or None
-    vrf = request.args.get("vrf", "").strip() or None
-    count = min(max(request.args.get("count", PING_DEFAULT_COUNT, type=int), 1), settings.PING_MAX_COUNT)
-    timeout = min(max(request.args.get("timeout", PING_DEFAULT_TIMEOUT, type=int), 1), settings.PING_MAX_TIMEOUT)
-    size = request.args.get("size", PING_DEFAULT_DATA_SIZE, type=int)
+    node_id = request.form.get("node_id", "").strip()
+    dst_ip = request.form.get("dst_ip", "").strip()
+    src_ip = request.form.get("src_ip", "").strip() or None
+    vrf = request.form.get("vrf", "").strip() or None
+    count = min(max(request.form.get("count", PING_DEFAULT_COUNT, type=int), 1), settings.PING_MAX_COUNT)
+    timeout = min(max(request.form.get("timeout", PING_DEFAULT_TIMEOUT, type=int), 1), settings.PING_MAX_TIMEOUT)
+    size = request.form.get("size", PING_DEFAULT_DATA_SIZE, type=int)
 
     node = Node.query.filter_by(id=node_id).first() if node_id else None
 
@@ -235,6 +249,12 @@ def ping_stream():
             return
         if not dst_ip:
             yield _sse_message("ERROR: Destination IP is required")
+            yield _SSE_DONE
+            return
+        try:
+            _validate_parameters(dst_ip, src_ip, vrf)
+        except InvalidCommandError as err:
+            yield _sse_message(f"ERROR: {err}")
             yield _SSE_DONE
             return
 
@@ -350,17 +370,17 @@ def traceroute():
     return render_template("/troubleshoot/traceroute.html", form=form)
 
 
-@troubleshoot_bp.route("/traceroute/stream")
+@troubleshoot_bp.route("/traceroute/stream", methods=["POST"])
 @auth_required()
 def traceroute_stream():
-    """SSE endpoint for real-time traceroute output."""
-    node_id = request.args.get("node_id", "").strip()
-    dst_ip  = request.args.get("dst_ip", "").strip()
-    src_ip  = request.args.get("src_ip", "").strip() or None
-    vrf     = request.args.get("vrf", "").strip() or None
-    max_ttl = min(max(request.args.get("max_ttl", TRACEROUTE_DEFAULT_MAX_TTL, type=int), 1), settings.TRACEROUTE_MAX_TTL)
-    probe   = min(max(request.args.get("probe",   TRACEROUTE_DEFAULT_PROBE,   type=int), 1), TRACEROUTE_MAX_PROBE)
-    timeout = min(max(request.args.get("timeout", TRACEROUTE_DEFAULT_TIMEOUT, type=int), 1), settings.TRACEROUTE_MAX_TIMEOUT)
+    """SSE endpoint for real-time traceroute output (POST, for the CSRF check)."""
+    node_id = request.form.get("node_id", "").strip()
+    dst_ip  = request.form.get("dst_ip", "").strip()
+    src_ip  = request.form.get("src_ip", "").strip() or None
+    vrf     = request.form.get("vrf", "").strip() or None
+    max_ttl = min(max(request.form.get("max_ttl", TRACEROUTE_DEFAULT_MAX_TTL, type=int), 1), settings.TRACEROUTE_MAX_TTL)
+    probe   = min(max(request.form.get("probe",   TRACEROUTE_DEFAULT_PROBE,   type=int), 1), TRACEROUTE_MAX_PROBE)
+    timeout = min(max(request.form.get("timeout", TRACEROUTE_DEFAULT_TIMEOUT, type=int), 1), settings.TRACEROUTE_MAX_TIMEOUT)
 
     node = Node.query.filter_by(id=node_id).first() if node_id else None
 
@@ -372,6 +392,12 @@ def traceroute_stream():
             return
         if not dst_ip:
             yield _sse_message("ERROR: Destination IP is required")
+            yield _SSE_DONE
+            return
+        try:
+            _validate_parameters(dst_ip, src_ip, vrf)
+        except InvalidCommandError as err:
+            yield _sse_message(f"ERROR: {err}")
             yield _SSE_DONE
             return
 

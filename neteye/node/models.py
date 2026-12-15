@@ -15,12 +15,22 @@ from sqlalchemy_utils.types.encrypted.encrypted_type import AesEngine
 from neteye.base.models import Base
 from neteye.extensions import connection_pool, db, ntc_template_utils, settings
 from neteye.interface.models import Interface
+from neteye.lib.command_validation import validate_command
 from neteye.lib.device_type_to_driver_mapping.device_type_to_driver_mapping import \
     DeviceTypeToDriverMapping
 from neteye.serial.models import Serial
 from neteye.history.model_command_history import CommandHistory
 from neteye.lib.scrapli_utils import ScrapliCommunityHelper
 from neteye.lib.netmiko_utils.netmiko_autodetect_helper import detect_device_type
+
+def reject_unsafe_command(func):
+    """Refuse text the device would not treat as one command, before connecting."""
+    @functools.wraps(func)
+    def wrapper(self, command, *args, **kwargs):
+        validate_command(command)
+        return func(self, command, *args, **kwargs)
+    return wrapper
+
 
 def record_history(func):
     """Decorator that saves command results to CommandHistory.
@@ -202,6 +212,7 @@ class Node(Base):
             )
 
     @record_history
+    @reject_unsafe_command
     def netmiko_command(self, command):
         if not connection_pool.exists(self, DRIVER_TYPE_NETMIKO):
             connection_pool.add_connection(self, DRIVER_TYPE_NETMIKO)
@@ -212,6 +223,7 @@ class Node(Base):
         return parsed if parsed else raw_output
 
     @record_history
+    @reject_unsafe_command
     def netmiko_raw_command(self, command, timeout=settings.NETMIKO_READ_TIMEOUT):
         if not connection_pool.exists(self, DRIVER_TYPE_NETMIKO):
             connection_pool.add_connection(self, DRIVER_TYPE_NETMIKO)
@@ -219,6 +231,7 @@ class Node(Base):
         return conn.send_command(command, use_textfsm=False, read_timeout=timeout)
 
     @record_history
+    @reject_unsafe_command
     def scrapli_command(self, command):
         if not connection_pool.exists(self, DRIVER_TYPE_SCRAPLI):
             connection_pool.add_connection(self, DRIVER_TYPE_SCRAPLI)
@@ -230,11 +243,25 @@ class Node(Base):
         return parsed if parsed else raw_output
 
     @record_history
+    @reject_unsafe_command
     def scrapli_raw_command(self, command, timeout=settings.SCRAPLI_TIMEOUT_OPS):
         if not connection_pool.exists(self, DRIVER_TYPE_SCRAPLI):
             connection_pool.add_connection(self, DRIVER_TYPE_SCRAPLI)
         conn = connection_pool.get_connection(self, DRIVER_TYPE_SCRAPLI)
         return conn.send_command(command, timeout_ops=timeout).result
+
+    def open_connection(self):
+        """Open the pooled connection to check reachability and credentials.
+
+        Nothing is run on the device beyond what opening a connection does.
+        """
+        if not self.scrapli_driver == NOT_SUPPORTED:
+            driver_type = DRIVER_TYPE_SCRAPLI
+        else:
+            driver_type = DRIVER_TYPE_NETMIKO
+        if not connection_pool.exists(self, driver_type):
+            connection_pool.add_connection(self, driver_type)
+        connection_pool.get_connection(self, driver_type)
 
     def napalm_get_facts(self):
         if not connection_pool.exists(self, DRIVER_TYPE_NAPALM):
