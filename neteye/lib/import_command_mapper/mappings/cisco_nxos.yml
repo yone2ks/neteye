@@ -16,6 +16,9 @@ import_serial:
         source: product_id
       description:
         source: type
+    # A port without a transceiver is listed with an empty serial; it is not a part.
+    ignore:
+      - serial: ''
     index: null
 import_node:
   - command: show version

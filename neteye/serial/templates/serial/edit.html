@@ -1,41 +1,38 @@
-{% extends "base_template.html" %}
+{% extends "base_card_template.html" %}
 
 {% block javascript %}
 {{ super() }}
 
 <script>
  $(document).ready(function(){
-     $("#node_id option[value='{{node_id}}']").prop('selected', true);
+     $('#node_id').val({{ node_id|tojson }});
  });
 </script>
 {% endblock javascript %}
 
+{% block card_header %}
+Edit Serial
+{% endblock card_header %}
 
-{% block main %}
-<div class="card">
-    <div class="card-header">
-        Edit Serial
-    </div>
-    <div class="card-body">
-        <form action="{{ url_for('serial.update', id=id ) }}" method=post class="form-horizontal " id="serial_update">
-            {{ form.csrf_token }}
-            <div class="form-group row">
-                {{ render_field(form.node_id, value=node_id) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.serial_number, value=serial_number) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.product_id, value=product_id) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.description, value=description) }}
-            </div>
-        </form>
-    </div>
-    <div class="card-footer">
-        {{ form.submit(class_="btn btn-sm btn-primary", form="serial_update") }}
-        {{ form.reset(type="reset", class_="btn btn-sm btn-danger", form="serial_update") }}
-    </div>
-</div>
-{% endblock main %}
+{% block card_body %}
+    <form action="{{ url_for('serial.update', id=id ) }}" method=post class="form-horizontal " id="serial_update">
+        {{ form.csrf_token }}
+        <div class="form-group row">
+            {{ render_field(form.node_id, value=node_id) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.serial_number, value=serial_number) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.product_id, value=product_id) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.description, value=description) }}
+        </div>
+    </form>
+{% endblock card_body %}
+
+{% block card_footer %}
+    {{ form.submit(class_="btn btn-sm btn-primary", form="serial_update") }}
+    {{ form.reset(type="reset", class_="btn btn-sm btn-danger", form="serial_update") }}
+{% endblock card_footer %}

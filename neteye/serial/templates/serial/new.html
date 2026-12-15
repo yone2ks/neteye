@@ -1,31 +1,28 @@
-{% extends "base_template.html" %}
+{% extends "base_card_template.html" %}
 
+{% block card_header %}
+New Serial
+{% endblock card_header %}
 
-{% block main %}
-<div class="card">
-    <div class="card-header">
-        New Seiarl
-    </div>
-    <div class="card-body">
-        <form action="{{ url_for('serial.create') }}" method=post class="form-horizontal " id="serial_create">
-            {{ form.csrf_token }}
-            <div class="form-group row">
-                {{ render_field(form.node_id) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.serial_number) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.product_id) }}
-            </div>
-            <div class="form-group row">
-                {{ render_field(form.description) }}
-            </div>
-        </form>
-    </div>
-    <div class="card-footer">
-        {{ form.submit(class_="btn btn-sm btn-primary", form="serial_create") }}
-        {{ form.reset(type="reset", class_="btn btn-sm btn-danger", form="serial_create") }}
-    </div>
-</div>
-{% endblock main %}
+{% block card_body %}
+    <form action="{{ url_for('serial.create') }}" method=post class="form-horizontal " id="serial_create">
+        {{ form.csrf_token }}
+        <div class="form-group row">
+            {{ render_field(form.node_id) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.serial_number) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.product_id) }}
+        </div>
+        <div class="form-group row">
+            {{ render_field(form.description) }}
+        </div>
+    </form>
+{% endblock card_body %}
+
+{% block card_footer %}
+    {{ form.submit(class_="btn btn-sm btn-primary", form="serial_create") }}
+    {{ form.reset(type="reset", class_="btn btn-sm btn-danger", form="serial_create") }}
+{% endblock card_footer %}
