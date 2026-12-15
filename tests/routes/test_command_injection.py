@@ -1,5 +1,6 @@
 """Only a single command line may reach a device, and only via POST with CSRF."""
 import re
+from types import SimpleNamespace
 
 import pytest
 from neteye.extensions import connection_pool, db as _db
@@ -134,6 +135,12 @@ def _params(node_id, **overrides):
 
 def test_discovery_connectivity_check_sends_no_command(app, sent, monkeypatch):
     monkeypatch.setattr(Node, "add", lambda self: None)
+    # Discovery credentials come from local settings, which CI does not have.
+    credential = {"USERNAME": "user", "PASSWORD": "unused", "ENABLE": "unused"}
+    monkeypatch.setattr(
+        "neteye.node.routes.settings",
+        SimpleNamespace(discovery_credentials={"test": credential}),
+    )
     with app.app_context():
         node = try_connect_node("192.168.97.2")
     assert node and node.ip_address == "192.168.97.2"
