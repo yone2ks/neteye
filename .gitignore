@@ -141,3 +141,6 @@ custom_templates/**
 
 # Local settings overrides (use instead of editing settings.toml directly)
 settings.local.toml
+
+# macOS Finder metadata
+.DS_Store
