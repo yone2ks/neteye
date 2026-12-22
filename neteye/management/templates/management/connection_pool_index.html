@@ -10,11 +10,11 @@
 </tr>
 {% endblock thead %}
 {% block tbody %}
-{% for connection_key, connection_adaptor in connection_pool.items() %}
+{% for connection_key, is_alive in connections %}
 <tr>
     <td>{{ connection_key.ip_address }}</td>
     <td>{{ connection_key.driver_type }}</td>
-    <td>{{ connection_adaptor.is_alive() }}</td>
+    <td>{{ is_alive }}</td>
     <td>
         <div class="btn-toolbar">
             <div class="btn-group mr-2">

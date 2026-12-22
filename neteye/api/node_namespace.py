@@ -8,6 +8,7 @@ from neteye.extensions import api, db, ma
 from neteye.node.models import Node
 import neteye.node.routes as node_imports
 from neteye.lib.command_validation import InvalidCommandError
+from neteye.lib.connection_pool.connection_pool import ConnectionBusyError
 from neteye.lib.import_command_mapper.import_command_mapper import NoParsedOutputError
 
 
@@ -93,6 +94,12 @@ class NodeResourceFilter(AuthenticatedResource):
             abort(400, message=f"Invalid field: {field}. Allowed: {sorted(NODE_FILTER_FIELDS)}")
         nodes = Node.query.filter(getattr(Node, field) == filter_str).all()
         return nodes
+
+
+@nodes_api.errorhandler(ConnectionBusyError)
+def handle_connection_busy(err):
+    """Another request is using the device's session: ask the client to retry."""
+    return {"message": str(err)}, 503
 
 
 command_model = nodes_api.model('Command', {
