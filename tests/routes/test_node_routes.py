@@ -2,6 +2,7 @@ import re
 
 import pytest
 from neteye.extensions import db as _db
+from neteye.lib.connection_pool.connection_pool import ConnectionPool
 from neteye.node.models import Node
 
 
@@ -107,14 +108,8 @@ class TestNodeCommandRoutes:
             def send_command(self, command, *args, **kwargs):
                 return FakeResponse("hostname r1\n  ip address 10.0.0.1")
 
-        class FakePool:
-            def exists(self, *args, **kwargs):
-                return True
-
-            def get_connection(self, *args, **kwargs):
-                return FakeConnection()
-
-        monkeypatch.setattr("neteye.node.models.connection_pool", FakePool())
+        monkeypatch.setattr("neteye.node.models.connection_pool", ConnectionPool())
+        monkeypatch.setattr(Node, "gen_connection", lambda self, driver_type: FakeConnection())
         resp = auth_client.post(f"/node/{sample_node}/command", data={"command": "show running-config"})
         assert resp.status_code == 200
         body = resp.get_data(as_text=True)
@@ -166,3 +161,40 @@ class TestNodeCommandRoutes:
         assert f'action="/node/{sample_node}/command"' in body
         assert f'formaction="/node/{sample_node}/raw_command"' in body
         assert 'name="csrf_token"' in body
+
+
+def test_busy_device_shows_warning_instead_of_error(auth_client, sample_node, monkeypatch):
+    from neteye.lib.connection_pool.connection_pool import ConnectionBusyError
+
+    def busy(node, command, session_user=None):
+        raise ConnectionBusyError("192.0.2.1 (scrapli) is busy with another request; try again later")
+
+    monkeypatch.setattr(Node, "raw_command", busy)
+    resp = auth_client.post(
+        f"/node/{sample_node}/raw_command", data={"command": "show clock"}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert "is busy with another request" in resp.get_data(as_text=True)
+
+
+def test_api_busy_device_returns_503(auth_client, sample_node, monkeypatch):
+    from neteye.lib.connection_pool.connection_pool import ConnectionBusyError
+
+    def busy(node, command, session_user=None):
+        raise ConnectionBusyError("busy")
+
+    monkeypatch.setattr(Node, "raw_command", busy)
+    resp = auth_client.post(f"/api/nodes/{sample_node}/raw_command", json={"command": "show clock"})
+    assert resp.status_code == 503
+
+
+def test_api_import_busy_device_returns_503(auth_client, sample_node, monkeypatch):
+    from neteye.lib.connection_pool.connection_pool import ConnectionBusyError
+    import neteye.node.routes as node_imports
+
+    def busy(node):
+        raise ConnectionBusyError("busy")
+
+    monkeypatch.setattr(node_imports, "import_serials", busy)
+    resp = auth_client.post(f"/api/nodes/{sample_node}/import/serial")
+    assert resp.status_code == 503

@@ -12,6 +12,7 @@ from neteye.base.models import gen_uuid_str
 from neteye.arp_entry.models import ArpEntry
 from neteye.blueprints import bp_factory, root_bp
 from neteye.extensions import connection_pool, db, ntc_template_utils, settings
+from neteye.lib.connection_pool.connection_pool import ConnectionBusyError
 from neteye.interface.models import Interface
 from neteye.lib.command_validation import InvalidCommandError
 from neteye.lib.import_command_mapper.import_command_mapper import (
@@ -456,6 +457,9 @@ def _execute_user_command(id, execute, label, parsed):
     except InvalidCommandError as err:
         logger.warning("Rejected %s for node %s: %s", label, id, err)
         flash(str(err), "danger")
+        return redirect(url_for("node.show", id=id))
+    except ConnectionBusyError as err:
+        flash(str(err), "warning")
         return redirect(url_for("node.show", id=id))
     except Exception as err:
         report_exception(err, f"Error executing {label} '{command}' for node {id}")

@@ -3,8 +3,9 @@ import re
 from types import SimpleNamespace
 
 import pytest
-from neteye.extensions import connection_pool, db as _db
+from neteye.extensions import db as _db
 from neteye.history.model_command_history import CommandHistory
+from neteye.lib.connection_pool.connection_pool import ConnectionPool
 from neteye.lib.command_validation import (
     InvalidCommandError,
     validate_command,
@@ -64,8 +65,8 @@ def sent(monkeypatch):
         def disconnect(self):
             pass
 
-    monkeypatch.setattr(connection_pool, "exists", lambda node, driver: True)
-    monkeypatch.setattr(connection_pool, "get_connection", lambda node, driver: FakeConnection())
+    monkeypatch.setattr("neteye.node.models.connection_pool", ConnectionPool())
+    monkeypatch.setattr(Node, "gen_connection", lambda self, driver_type: FakeConnection())
     monkeypatch.setattr(Node, "gen_netmiko_connection", lambda self: FakeConnection())
     return written
 

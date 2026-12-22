@@ -11,7 +11,8 @@ from sqlalchemy_continuum import make_versioned
 from neteye.lib.utils.dynaconf_validators import validators
 
 from neteye.api.routes import api_bp
-from neteye.lib.connection_pool.connection_pool import ConnectionPool
+from neteye.lib.connection_pool.connection_pool import (
+    ConnectionPool, checkout_timeouts_from_settings)
 from neteye.lib.ntc_template_utils.ntc_template_utils import NtcTemplateUtils
 
 # sqlalchemy_continuum has no init_app pattern: make_versioned() must run at
@@ -39,5 +40,5 @@ settings = Dynaconf(
     load_dotenv=True,
     validators=validators,
 )
-connection_pool = ConnectionPool()
+connection_pool = ConnectionPool(checkout_timeouts=checkout_timeouts_from_settings(settings))
 ntc_template_utils = NtcTemplateUtils(custom_dir=settings.CUSTOM_TEMPLATES_DIR)

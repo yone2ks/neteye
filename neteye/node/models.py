@@ -214,41 +214,34 @@ class Node(Base):
     @record_history
     @reject_unsafe_command
     def netmiko_command(self, command):
-        if not connection_pool.exists(self, DRIVER_TYPE_NETMIKO):
-            connection_pool.add_connection(self, DRIVER_TYPE_NETMIKO)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_NETMIKO)
-        raw_output = conn.send_command(command, use_textfsm=False)
-        platform = self.ntc_template_platform or self.device_type
-        parsed = ntc_template_utils.parse(platform=platform, command=command, data=raw_output)
-        return parsed if parsed else raw_output
+        with connection_pool.connection(self, DRIVER_TYPE_NETMIKO) as conn:
+            raw_output = conn.send_command(command, use_textfsm=False)
+        return self._parse_or_raw(command, raw_output)
 
     @record_history
     @reject_unsafe_command
     def netmiko_raw_command(self, command, timeout=settings.NETMIKO_READ_TIMEOUT):
-        if not connection_pool.exists(self, DRIVER_TYPE_NETMIKO):
-            connection_pool.add_connection(self, DRIVER_TYPE_NETMIKO)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_NETMIKO)
-        return conn.send_command(command, use_textfsm=False, read_timeout=timeout)
+        with connection_pool.connection(self, DRIVER_TYPE_NETMIKO) as conn:
+            return conn.send_command(command, use_textfsm=False, read_timeout=timeout)
 
     @record_history
     @reject_unsafe_command
     def scrapli_command(self, command):
-        if not connection_pool.exists(self, DRIVER_TYPE_SCRAPLI):
-            connection_pool.add_connection(self, DRIVER_TYPE_SCRAPLI)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_SCRAPLI)
-        response = conn.send_command(command)
-        raw_output = response.result
-        platform = self.ntc_template_platform or self.device_type
-        parsed = ntc_template_utils.parse(platform=platform, command=command, data=raw_output)
-        return parsed if parsed else raw_output
+        with connection_pool.connection(self, DRIVER_TYPE_SCRAPLI) as conn:
+            raw_output = conn.send_command(command).result
+        return self._parse_or_raw(command, raw_output)
 
     @record_history
     @reject_unsafe_command
     def scrapli_raw_command(self, command, timeout=settings.SCRAPLI_TIMEOUT_OPS):
-        if not connection_pool.exists(self, DRIVER_TYPE_SCRAPLI):
-            connection_pool.add_connection(self, DRIVER_TYPE_SCRAPLI)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_SCRAPLI)
-        return conn.send_command(command, timeout_ops=timeout).result
+        with connection_pool.connection(self, DRIVER_TYPE_SCRAPLI) as conn:
+            return conn.send_command(command, timeout_ops=timeout).result
+
+    def _parse_or_raw(self, command, raw_output):
+        """Parse with ntc-templates outside the pool lock; fall back to the raw text."""
+        platform = self.ntc_template_platform or self.device_type
+        parsed = ntc_template_utils.parse(platform=platform, command=command, data=raw_output)
+        return parsed if parsed else raw_output
 
     def open_connection(self):
         """Open the pooled connection to check reachability and credentials.
@@ -259,21 +252,16 @@ class Node(Base):
             driver_type = DRIVER_TYPE_SCRAPLI
         else:
             driver_type = DRIVER_TYPE_NETMIKO
-        if not connection_pool.exists(self, driver_type):
-            connection_pool.add_connection(self, driver_type)
-        connection_pool.get_connection(self, driver_type)
+        with connection_pool.connection(self, driver_type):
+            pass
 
     def napalm_get_facts(self):
-        if not connection_pool.exists(self, DRIVER_TYPE_NAPALM):
-            connection_pool.add_connection(self, DRIVER_TYPE_NAPALM)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_NAPALM)
-        return conn.get_facts()
+        with connection_pool.connection(self, DRIVER_TYPE_NAPALM) as conn:
+            return conn.get_facts()
 
     def napalm_get_interfaces(self):
-        if not connection_pool.exists(self, DRIVER_TYPE_NAPALM):
-            connection_pool.add_connection(self, DRIVER_TYPE_NAPALM)
-        conn = connection_pool.get_connection(self, DRIVER_TYPE_NAPALM)
-        return conn.get_interfaces()
+        with connection_pool.connection(self, DRIVER_TYPE_NAPALM) as conn:
+            return conn.get_interfaces()
 
     def gen_connection(self, driver_type):
         if driver_type == DRIVER_TYPE_NAPALM:
