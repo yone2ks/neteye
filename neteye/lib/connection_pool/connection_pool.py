@@ -47,7 +47,9 @@ DEFAULT_IS_ALIVE_TIMEOUT = 2
 # A session that passed a check or finished a command this recently is
 # trusted without another check. It must be at least
 # LIBSSH2_MIN_GAP_SECONDS so that two libssh2 checks are never sent closer
-# together than libssh2 allows.
+# together than libssh2 allows. (A session that failed a check is the
+# exception: checked again within the gap, libssh2 may send nothing and the
+# check fails again, which only confirms it is dropped.)
 RECENTLY_VERIFIED_SECONDS = ssh_alive.LIBSSH2_MIN_GAP_SECONDS + 0.5
 
 
@@ -99,7 +101,11 @@ class ConnectionAdaptor():
     def _check_cli(self):  # netmiko/scrapli/napalm's own is_alive does not reach the device
         try:
             if self.driver_type == "napalm":
-                self.connection.cli(['\n'])
+                device = getattr(self.connection, "device", None)
+                if hasattr(device, "send_command"):  # napalm over netmiko
+                    device.send_command('\n', read_timeout=self.is_alive_timeout)
+                else:
+                    self.connection.cli(['\n'])
             elif self.driver_type == "scrapli":
                 self.connection.send_command('\n', timeout_ops=self.is_alive_timeout)
             else:

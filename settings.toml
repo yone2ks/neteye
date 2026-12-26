@@ -59,7 +59,8 @@ SCRAPLI_TIMEOUT_TRANSPORT = 5
 SCRAPLI_TIMEOUT_OPS = 5
 NAPALM_TIMEOUT = 5
 # Seconds to wait for a pooled session to answer the check made before it is
-# reused (an SSH-level request, or Enter for telnet). Raise it for slow links.
+# reused (an SSH-level request, or Enter for telnet and for devices that do
+# not answer that request). Raise it for slow links.
 CONNECTION_POOL_IS_ALIVE_TIMEOUT = 2
 
 # Ping Settings

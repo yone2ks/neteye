@@ -171,7 +171,7 @@ def test_failed_alive_check_reconnects_silently(devices, monkeypatch):
 
 
 def test_alive_check_that_raises_reconnects(devices, monkeypatch):
-    """Any error from the '\\n' probe (e.g. a driver timeout) means reconnect, not fail."""
+    """Any error from the '\\n' check (e.g. a driver timeout) means reconnect, not fail."""
     created, gen = devices
     pool = ConnectionPool()
     node = make_node(gen)
@@ -433,6 +433,23 @@ def test_is_alive_timeout_setting_reaches_every_check(devices, monkeypatch):
         with pool.connection(node, "netmiko"):
             pass
     assert timeouts == [7, 7]  # the check of the new session, then the reuse check
+
+
+@pytest.mark.parametrize("driver_type, keyword", [
+    ("netmiko", "read_timeout"), ("scrapli", "timeout_ops"), ("napalm", "read_timeout"),
+])
+def test_cli_check_uses_is_alive_timeout(driver_type, keyword):
+    calls = []
+
+    class Recorder:
+        def send_command(self, command, **kwargs):
+            calls.append((command, kwargs))
+
+    recorder = Recorder()
+    connection = SimpleNamespace(device=recorder) if driver_type == "napalm" else recorder
+    adaptor = pool_module.ConnectionAdaptor(connection, driver_type, is_alive_timeout=7)
+    assert adaptor._check_cli()
+    assert calls == [("\n", {keyword: 7})]
 
 
 def test_ssh_checked_session_is_never_sent_enter(devices, monkeypatch):
