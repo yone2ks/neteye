@@ -14,6 +14,8 @@ DEFAULTS = {
     "SCRAPLI_TIMEOUT_OPS": 10,
     # Napalm
     "NAPALM_TIMEOUT": 10,
+    # Connection pool
+    "CONNECTION_POOL_IS_ALIVE_TIMEOUT": 2,
 }
 
 HISTORY_VALIDATORS = [
@@ -56,6 +58,11 @@ validators = [
     Validator("SCRAPLI_TIMEOUT_OPS", is_type_of=int, gt=0, default=DEFAULTS["SCRAPLI_TIMEOUT_OPS"]),
     # Napalm
     Validator("NAPALM_TIMEOUT", is_type_of=int, gt=0, default=DEFAULTS["NAPALM_TIMEOUT"]),
+    # Connection pool
+    Validator(
+        "CONNECTION_POOL_IS_ALIVE_TIMEOUT", is_type_of=int, gt=0,
+        default=DEFAULTS["CONNECTION_POOL_IS_ALIVE_TIMEOUT"],
+    ),
     # Autodetect
     Validator("AUTO_DETECT_DEVICE_TYPES", is_type_of=list, default=[]),
     # History: If specific limits are provided, validate them as non-negative integers.

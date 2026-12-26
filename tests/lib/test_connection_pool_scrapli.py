@@ -1,82 +1,14 @@
 """Pool behaviour against a local SSH server with the real scrapli ssh2 transport."""
 import gc
-import socket
-import threading
 import time
 from types import SimpleNamespace
 
-import paramiko
 import pytest
 import scrapli
 
 from neteye.lib.connection_pool.connection_pool import ConnectionPool
 
-HOST_KEY = paramiko.RSAKey.generate(2048)
-
-
-class _Server(paramiko.ServerInterface):
-    def check_auth_password(self, username, password):
-        return paramiko.AUTH_SUCCESSFUL
-
-    def get_allowed_auths(self, username):
-        return "password"
-
-    def check_channel_request(self, kind, chanid):
-        return paramiko.OPEN_SUCCEEDED
-
-    def check_channel_pty_request(self, *args):
-        return True
-
-    def check_channel_shell_request(self, channel):
-        return True
-
-
-class FakeIosServer:
-    """Echoes input and prints a prompt; ``reload`` leaves ``[confirm]`` pending."""
-
-    def __init__(self):
-        self.sessions = []
-        self.listener = socket.socket()
-        self.listener.bind(("127.0.0.1", 0))
-        self.listener.listen()
-        self.port = self.listener.getsockname()[1]
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self):
-        while True:
-            try:
-                client, _ = self.listener.accept()
-            except OSError:
-                return
-            session = {"data": b""}
-            self.sessions.append(session)
-            threading.Thread(target=self._serve, args=(client, session), daemon=True).start()
-
-    def _serve(self, client, session):
-        try:
-            transport = paramiko.Transport(client)
-            transport.add_server_key(HOST_KEY)
-            transport.start_server(server=_Server())
-            channel = transport.accept(10)
-            if channel is None:
-                return
-            channel.send("\r\nR1#")
-            while True:
-                data = channel.recv(1024)
-                if not data:
-                    return
-                session["data"] += data
-                channel.send(data)
-                if b"reload" in session["data"]:
-                    if data.endswith(b"\n"):
-                        channel.send("\r\nProceed with reload? [confirm]")
-                elif data.endswith(b"\n"):
-                    channel.send("\r\nR1#")
-        except (OSError, EOFError, paramiko.SSHException):
-            return  # client went away (aborted on purpose by the tests)
-
-    def close(self):
-        self.listener.close()
+from .ssh_fakes import FakeIosServer
 
 
 @pytest.fixture
