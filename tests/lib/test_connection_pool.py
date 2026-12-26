@@ -1,5 +1,6 @@
 """Connection pool: a pooled session is only ever used by one request at a time,
 and a session whose command failed is dropped without sending anything."""
+import itertools
 import threading
 import time
 from types import SimpleNamespace
@@ -48,6 +49,8 @@ def devices(monkeypatch):
         conn.aborted = True
 
     monkeypatch.setattr(pool_module, "_abort_netmiko", silent_abort)
+    # check on every checkout, as if each request came long after the last
+    monkeypatch.setattr(pool_module, "RECENTLY_VERIFIED_SECONDS", 0)
     created_lock = threading.Lock()
 
     def gen_connection(driver_type):
@@ -151,7 +154,7 @@ def test_busy_device_times_out_with_clear_error(devices):
         thread.join()
 
 
-def test_failed_liveness_check_reconnects_silently(devices, monkeypatch):
+def test_failed_alive_check_reconnects_silently(devices, monkeypatch):
     created, gen = devices
     pool = ConnectionPool()
     node = make_node(gen)
@@ -167,7 +170,7 @@ def test_failed_liveness_check_reconnects_silently(devices, monkeypatch):
     assert second is not first
 
 
-def test_liveness_check_that_raises_reconnects(devices, monkeypatch):
+def test_alive_check_that_raises_reconnects(devices, monkeypatch):
     """Any error from the '\\n' probe (e.g. a driver timeout) means reconnect, not fail."""
     created, gen = devices
     pool = ConnectionPool()
@@ -343,11 +346,13 @@ def test_checkout_wait_derives_from_existing_timeouts():
     settings = SimpleNamespace(
         SCRAPLI_TIMEOUT_SOCKET=5, SCRAPLI_TIMEOUT_TRANSPORT=5, SCRAPLI_TIMEOUT_OPS=5,
         NETMIKO_CONN_TIMEOUT=5, NETMIKO_AUTH_TIMEOUT=5, NETMIKO_BANNER_TIMEOUT=5,
-        NETMIKO_READ_TIMEOUT=10, NAPALM_TIMEOUT=5,
+        NETMIKO_READ_TIMEOUT=10, NAPALM_TIMEOUT=5, CONNECTION_POOL_IS_ALIVE_TIMEOUT=2,
     )
     assert pool_module.checkout_timeouts_from_settings(settings) == {
-        "scrapli": 17, "netmiko": 27, "napalm": 12,
+        "scrapli": 19, "netmiko": 29, "napalm": 14,
     }
+    settings.CONNECTION_POOL_IS_ALIVE_TIMEOUT = 5
+    assert pool_module.checkout_timeouts_from_settings(settings)["scrapli"] == 25
 
 
 class TestAbortSendsNothing:
@@ -384,3 +389,79 @@ class TestAbortSendsNothing:
         conn = SimpleNamespace(device=device, close=lambda: closed.append("polite"))
         pool_module._abort_napalm(conn)
         assert closed == ["transport"]
+
+
+def test_recently_used_session_is_not_checked_again(devices, monkeypatch):
+    """Back-to-back requests skip the check: the last command just proved the session works."""
+    created, gen = devices
+    monkeypatch.setattr(pool_module, "RECENTLY_VERIFIED_SECONDS", 60)
+    pool = ConnectionPool()
+    node = make_node(gen)
+    for command in ("show clock", "show version"):
+        with pool.connection(node, "netmiko") as conn:
+            conn.send_command(command)
+    assert created[0].received == ["show clock", "show version"]  # no '\n' in between
+
+
+def test_device_that_ignores_ssh_check_falls_back_to_cli(devices, monkeypatch):
+    created, gen = devices
+    monkeypatch.setattr(pool_module.ssh_alive, "is_alive", lambda *args: False)
+    pool = ConnectionPool()
+    node = make_node(gen)
+    with pool.connection(node, "netmiko"):
+        pass
+    (entry,) = pool.pool.values()
+    assert not entry.adaptor.uses_ssh_check
+    with pool.connection(node, "netmiko"):
+        pass
+    assert created[0].received == ["\n"]  # checked through the CLI, still reused
+    assert len(created) == 1
+
+
+def test_is_alive_timeout_setting_reaches_every_check(devices, monkeypatch):
+    created, gen = devices
+    timeouts = []
+
+    def record(connection, driver_type, timeout):
+        timeouts.append(timeout)
+        return True
+
+    monkeypatch.setattr(pool_module.ssh_alive, "is_alive", record)
+    pool = ConnectionPool(is_alive_timeout=7)
+    node = make_node(gen)
+    for _ in range(2):
+        with pool.connection(node, "netmiko"):
+            pass
+    assert timeouts == [7, 7]  # the check of the new session, then the reuse check
+
+
+def test_ssh_checked_session_is_never_sent_enter(devices, monkeypatch):
+    created, gen = devices
+    answers = itertools.chain([True, True, False], itertools.repeat(True))  # choose, alive, dead, new session
+    monkeypatch.setattr(pool_module.ssh_alive, "is_alive", lambda *args: next(answers))
+    pool = ConnectionPool()
+    node = make_node(gen)
+    for _ in range(3):
+        with pool.connection(node, "netmiko"):
+            pass
+    assert created[0].received == []  # never a '\n', even when it failed
+    assert created[0].aborted and len(created) == 2
+
+
+def test_trust_window_keeps_libssh2_checks_far_enough_apart():
+    assert pool_module.RECENTLY_VERIFIED_SECONDS >= pool_module.ssh_alive.LIBSSH2_MIN_GAP_SECONDS
+
+
+def test_finished_command_refreshes_trust(devices, monkeypatch):
+    created, gen = devices
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(pool_module.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(pool_module, "RECENTLY_VERIFIED_SECONDS", 10)
+    pool = ConnectionPool()
+    node = make_node(gen)
+    with pool.connection(node, "netmiko"):  # connects at t=1000
+        clock["now"] = 1008.0  # the command takes 8 s
+    clock["now"] = 1015.0  # 15 s after connecting, 7 s after the command
+    with pool.connection(node, "netmiko"):
+        pass
+    assert created[0].received == []  # trusted: the command ended 7 s ago

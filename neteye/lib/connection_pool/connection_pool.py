@@ -13,22 +13,42 @@ prompt. Three things keep that true:
 
 The pool-wide lock only guards the dictionary; it is never held during
 network I/O.
+
+Before a session is reused, whether it is alive is checked with an SSH-level
+request that never reaches the CLI (see ``ssh_alive``). Telnet sessions,
+napalm API drivers and devices that do not answer that request fall back to
+sending Enter to the CLI, which is safe only because of the rule above.
+The same rule covers netmiko's own Enter before each command (its
+send_command looks for the prompt first) and napalm getters over netmiko.
+A session checked or used within RECENTLY_VERIFIED_SECONDS is reused
+without a check; if it died in that window, the next command fails and the
+session is dropped.
 """
 
 import contextlib
 import logging
 import socket
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import NamedTuple, Optional
 
 from ssh2.exceptions import SocketRecvError
 
+from neteye.lib.connection_pool import ssh_alive
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_POOL_SIZE = 50
-LIVENESS_CHECK_TIMEOUT = 2  # seconds the '\n' check may take
+# Default for the CONNECTION_POOL_IS_ALIVE_TIMEOUT setting: seconds to wait
+# for a pooled session to answer the check made before it is reused.
+DEFAULT_IS_ALIVE_TIMEOUT = 2
+# A session that passed a check or finished a command this recently is
+# trusted without another check. It must be at least
+# LIBSSH2_MIN_GAP_SECONDS so that two libssh2 checks are never sent closer
+# together than libssh2 allows.
+RECENTLY_VERIFIED_SECONDS = ssh_alive.LIBSSH2_MIN_GAP_SECONDS + 0.5
 
 
 class ConnectionBusyError(Exception):
@@ -44,21 +64,47 @@ class ConnectionAdaptor():
     connection: object
     driver_type: str
 
-    def __init__(self, connection, driver_type):
+    def __init__(self, connection, driver_type, is_alive_timeout=DEFAULT_IS_ALIVE_TIMEOUT):
         self.connection = connection
         self.driver_type = driver_type
+        self.is_alive_timeout = is_alive_timeout
+        self.uses_ssh_check = False
+        self.last_verified = 0.0
 
-    def is_alive(self):         # netmiko/scrapli/napalm's is_alive method is not working
+    def choose_alive_check(self):
+        """Pick the check for a new session: SSH request if the device answers it."""
+        result = ssh_alive.is_alive(self.connection, self.driver_type, self.is_alive_timeout)
+        self.uses_ssh_check = result is True
+        if result is False:
+            logger.info(
+                "%s session does not answer SSH keepalive requests; checking it through the CLI",
+                self.driver_type,
+            )
+        self.mark_verified()  # it has just connected
+
+    def mark_verified(self):
+        self.last_verified = time.monotonic()
+
+    def is_alive(self):
+        if time.monotonic() - self.last_verified < RECENTLY_VERIFIED_SECONDS:
+            return True
+        alive = self._check_ssh() if self.uses_ssh_check else self._check_cli()
+        if alive:
+            self.mark_verified()
+        return alive
+
+    def _check_ssh(self):
+        return ssh_alive.is_alive(self.connection, self.driver_type, self.is_alive_timeout) is True
+
+    def _check_cli(self):  # netmiko/scrapli/napalm's own is_alive does not reach the device
         try:
             if self.driver_type == "napalm":
                 self.connection.cli(['\n'])
-                return True
             elif self.driver_type == "scrapli":
-                self.connection.send_command('\n', timeout_ops=LIVENESS_CHECK_TIMEOUT)
-                return True
+                self.connection.send_command('\n', timeout_ops=self.is_alive_timeout)
             else:
-                self.connection.send_command('\n', read_timeout=LIVENESS_CHECK_TIMEOUT)
-                return True
+                self.connection.send_command('\n', read_timeout=self.is_alive_timeout)
+            return True
         except Exception:  # any failure means the session cannot be trusted
             return False
 
@@ -132,17 +178,18 @@ def _abort_napalm(conn):
 def checkout_timeouts_from_settings(settings):
     """How long a request waits for a session another request is using.
 
-    The other request holds the session for at most: connecting, the
-    liveness check and one command with the default timeout. A longer
-    command (e.g. a ping with many probes) makes later requests get
-    ConnectionBusyError instead of waiting for it.
+    The other request holds the session for at most: a failed alive
+    check, connecting, the check on the new session and one command with
+    the default timeout. A longer command (e.g. a ping with many probes)
+    makes later requests get ConnectionBusyError instead of waiting for it.
     """
+    checks = 2 * settings.CONNECTION_POOL_IS_ALIVE_TIMEOUT
     return {
         "scrapli": settings.SCRAPLI_TIMEOUT_SOCKET + settings.SCRAPLI_TIMEOUT_TRANSPORT
-        + LIVENESS_CHECK_TIMEOUT + settings.SCRAPLI_TIMEOUT_OPS,
+        + checks + settings.SCRAPLI_TIMEOUT_OPS,
         "netmiko": settings.NETMIKO_CONN_TIMEOUT + settings.NETMIKO_AUTH_TIMEOUT
-        + settings.NETMIKO_BANNER_TIMEOUT + LIVENESS_CHECK_TIMEOUT + settings.NETMIKO_READ_TIMEOUT,
-        "napalm": settings.NAPALM_TIMEOUT + LIVENESS_CHECK_TIMEOUT + settings.NAPALM_TIMEOUT,
+        + settings.NETMIKO_BANNER_TIMEOUT + checks + settings.NETMIKO_READ_TIMEOUT,
+        "napalm": settings.NAPALM_TIMEOUT + checks + settings.NAPALM_TIMEOUT,
     }
 
 
@@ -155,9 +202,13 @@ class PoolEntry:
 
 
 class ConnectionPool:
-    def __init__(self, pool_size=DEFAULT_POOL_SIZE, checkout_timeouts=None, default_checkout_timeout=30):
+    def __init__(self, pool_size=DEFAULT_POOL_SIZE, checkout_timeouts=None, default_checkout_timeout=30,
+                 is_alive_timeout=DEFAULT_IS_ALIVE_TIMEOUT):
         # checkout_timeouts: {driver_type: seconds} a request waits for a
         # session another request is using before ConnectionBusyError.
+        # is_alive_timeout: seconds a pooled session may take to answer the
+        # check made before it is reused.
+        self.is_alive_timeout = is_alive_timeout
         self.pool = OrderedDict()
         self.pool_size = pool_size
         self.checkout_timeouts = dict(checkout_timeouts or {})
@@ -241,7 +292,7 @@ class ConnectionPool:
         try:
             try:
                 if entry.adaptor is not None and not entry.adaptor.is_alive():
-                    logger.info("Session %s failed its liveness check; reconnecting", key)
+                    logger.info("Session %s failed its alive check; reconnecting", key)
                     self._discard(entry)
                 if entry.removed:
                     raise ConnectionBusyError(
@@ -249,8 +300,10 @@ class ConnectionPool:
                     )
                 if entry.adaptor is None:
                     entry.adaptor = ConnectionAdaptor(
-                        connection=node.gen_connection(driver_type), driver_type=driver_type
+                        connection=node.gen_connection(driver_type), driver_type=driver_type,
+                        is_alive_timeout=self.is_alive_timeout,
                     )
+                    entry.adaptor.choose_alive_check()
                 if entry.removed:
                     raise ConnectionBusyError(
                         f"The {driver_type} session to {node.ip_address} was deleted; try again"
@@ -269,6 +322,7 @@ class ConnectionPool:
                 self._remove(key, entry)
                 self._discard(entry)
                 raise
+            entry.adaptor.mark_verified()
             if entry.removed:
                 self._discard(entry)  # deleted from the admin page while in use
         finally:

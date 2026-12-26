@@ -40,5 +40,8 @@ settings = Dynaconf(
     load_dotenv=True,
     validators=validators,
 )
-connection_pool = ConnectionPool(checkout_timeouts=checkout_timeouts_from_settings(settings))
+connection_pool = ConnectionPool(
+    checkout_timeouts=checkout_timeouts_from_settings(settings),
+    is_alive_timeout=settings.CONNECTION_POOL_IS_ALIVE_TIMEOUT,
+)
 ntc_template_utils = NtcTemplateUtils(custom_dir=settings.CUSTOM_TEMPLATES_DIR)
