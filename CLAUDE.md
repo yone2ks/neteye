@@ -60,6 +60,13 @@ ENV_FOR_DYNACONF=testing python -m pytest --cov=neteye --cov-report=term-missing
 - Environment variables with `NETEYE_` prefix override any setting (e.g. `NETEYE_PORT=8080`)
 - Copy `.env.example` → `.env` and fill in values before first run
 
+### Adding a setting
+
+- **Reuse first**: if an existing setting already means the same thing (e.g. a wait derived from the existing connection and command timeouts), compute from it instead of adding a new one.
+- **Add one when nothing fits**: a value that depends on the environment (links, device load, site policy) must be a setting, not a hard-coded constant. "Avoid new settings" is not a reason to hard-code it.
+- **Where**: default in `settings.toml` (with a comment saying what it bounds and when to change it) and the same default plus a `Validator` in `neteye/lib/utils/dynaconf_validators.py`. Build objects that use it in `neteye/extensions.py`.
+- **Name**: prefix with the component it belongs to (`NETMIKO_`, `SCRAPLI_`, `PING_`, `CONNECTION_POOL_`), then what it acts on, then the kind of value (`_TIMEOUT`, `_MAX_...`). The name alone must say what is checked or limited: `CONNECTION_POOL_IS_ALIVE_TIMEOUT`, not `ALIVE_CHECK_TIMEOUT`.
+
 ## Testing
 
 - Test environment uses `[testing]` section in `settings.toml` (SQLite at `/tmp/neteye_test.db`, CSRF disabled)
@@ -107,9 +114,19 @@ except Exception as e:
 - `SCREAMING_SNAKE_CASE` for module-level constants (e.g. `STORAGE_PREFIX`, not `SK`)
 - No cryptic abbreviations or single-letter names except loop counters (`i`, `j`) — use descriptive names that make the intent clear without needing a comment
 
+**Names in general (Python and settings)**
+- Reuse words the UI and code already use instead of introducing synonyms: the admin page says "Is Alive" and the code has `is_alive()`, so use `is_alive`, not `liveness` or `health`.
+- Name what a thing is specific to: a constant used only for one library carries that library's name (`_PARAMIKO_REQUEST_NAME`, `check_libssh2_session`), not a generic one (`_REQUEST`) or an ambiguous one (`SSH2_...` reads as SSH protocol version 2).
+- Constants holding a duration or size carry the unit when the surrounding code does not make it obvious (`RECENTLY_VERIFIED_SECONDS`); settings follow the existing settings, which are in seconds without a suffix.
+- No bare magic numbers in calls: name them (`keepalive_config(True, _LIBSSH2_KEEPALIVE_INTERVAL)`).
+
 **localStorage keys**
 - Prefix with `neteye_<feature>_` to avoid collisions with other libraries (e.g. DataTables uses unprefixed keys)
 - Example: `neteye_ping_node_id`, `neteye_ping_src_ip`
+
+### UI changes
+
+- Do not change the meaning or label of an existing UI element (column, button, field) as a side effect of another change. If the old meaning can no longer be computed safely, keep it and compute it a safe way, or ask first (e.g. keep the "Is Alive" column True/False instead of turning it into "In Use").
 
 ## Git Workflow
 

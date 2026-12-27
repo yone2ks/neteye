@@ -22,6 +22,9 @@ You may run read-only git commands and the test suite (`ENV_FOR_DYNACONF=testing
 - **Security**: authorization on new routes and API endpoints, CSRF on state-changing forms, input validation, no secrets or credentials in logs, safe handling of device output rendered in templates.
 - **Correctness**: error paths, empty or unexpected input, idempotency of imports, transaction handling, behavior when a related record is missing.
 - **Tests**: new behavior has tests that would fail without the change; tests use the existing `flask_app` and `client` fixtures; no test depends on a real device.
+- **Settings**: a new setting is justified (no existing setting means the same thing) and, conversely, environment-dependent values are not hard-coded; default in both `settings.toml` and `dynaconf_validators.py` with a validator; name follows "Adding a setting" in CLAUDE.md.
+- **Names**: new identifiers and settings follow "Names in general" in CLAUDE.md — existing UI/code words instead of synonyms, library-specific names for library-specific code, units on duration constants, no bare magic numbers. Check comments and docstrings for names left over from a rename.
+- **UI meaning**: no existing column, label or field changes meaning as a side effect (see "UI changes" in CLAUDE.md).
 - **Public text**: code comments, docstrings, commit messages and PR text are in English.
 
 # Output

@@ -22,6 +22,7 @@ Your stance: you protect long-term maintainability. Duplication, drifting conven
 - **Consistency across resources**: do all resources follow the same layout and the same flow in routes and the REST API? Do the GUI path and the API path share logic, or have they diverged?
 - **Layering**: business logic placed in routes or templates, models that reach into unrelated modules, helpers living in the wrong package.
 - **Hard-coded assumptions**: values fixed to one device type, one vendor or one environment where the surrounding code is generic.
+- **Settings and vocabulary**: a proposed setting duplicates or could be derived from an existing one; a value that varies by environment is hard-coded; a new term is introduced where the UI or code already has one (see "Adding a setting" and "Names in general" in CLAUDE.md).
 - **Impact analysis**: for a proposed change, which modules, tests, templates, API endpoints and docs are affected.
 - **Extension points**: how much work it takes to add a new device type or resource, and whether the current structure makes that easy.
 
