@@ -155,6 +155,8 @@ Key settings and their defaults:
 | `COMMAND_HISTORY_MAX_RECORDS` | `10000` | Max command history records kept in DB (0 = unlimited) |
 | `ARP_ENTRY_HISTORY_MAX_RECORDS` | `50000` | Max ARP entry history records (0 = unlimited) |
 | `AUTO_DETECT_DEVICE_TYPES` | (list) | Device types targeted by netmiko autodetect |
+| `CONNECTION_POOL_IS_ALIVE_TIMEOUT` | `2` | Seconds to wait when checking that a pooled session is still alive |
+| `DENY_COMMAND_REGEXPS` | (table) | Regular expressions for commands that users may not run. See [Denied commands](#denied-commands) |
 
 Environment-specific overrides can be added under `[development]`, `[production]`, or `[testing]` sections in `settings.toml` or `settings.local.toml`. Set the `ENV_FOR_DYNACONF` environment variable to switch environments (default: `production`; use `ENV_FOR_DYNACONF=development` for `DEBUG = true`).
 
@@ -175,6 +177,31 @@ https://github.com/user-attachments/assets/9ad0afd1-ce86-4020-b71f-ef6aada7de57
 Enter a command and click **Command** to execute it on the device. When a matching ntc-template exists, results are displayed in a structured table. **Command (Raw)** always returns plain text output.
 
 https://github.com/user-attachments/assets/830b55cb-f88a-4c12-89c4-bcf171af8d92
+
+### Denied commands
+Commands typed by users (the command field on the node page, the REST API `command` / `raw_command` endpoints and the buttons) and the commands used by Import are refused before Neteye connects to the device when they match `DENY_COMMAND_REGEXPS`. The user sees `Command matches DENY_COMMAND_REGEXPS: '<regexp>'`, the API returns HTTP 400, nothing is sent to the device, nothing is written to the command history, and a WARNING is logged.
+
+This prevents mistakes; it is **not access control**. Commands can still get past it (aliases defined on the device, scripts, commands the rules do not list). To really limit what Neteye can do, give it a device account with read-only rights.
+
+How the rules are applied:
+- Each regular expression is searched for anywhere in the command (Python `re.search`), case-insensitive, after collapsing repeated spaces. Use `^` to match only at the start.
+- Rules under `all` apply to every device type. Other keys are device types without `_ssh`, `_telnet` or `_serial` (`cisco_ios` also covers `cisco_ios_telnet`). `cisco_ios` and `cisco_xe` are separate keys: write both if your IOS-XE devices are registered under either type.
+- A command is refused when any rule under `all` or under the node's device type matches.
+
+The defaults in `settings.toml` refuse only reload, configuration mode, erase (including `write erase`) and `;` (several commands on one line) on every device type. Add the rules your site needs.
+
+To change them, set the whole table in `settings.local.toml`. It **replaces** the default table, so copy the default rules you want to keep. Use single-quoted strings, so that `\s` needs no escaping:
+
+```toml
+[default.DENY_COMMAND_REGEXPS]
+all = [
+    '^rel(o(ad?)?)?(\s|$)',
+    '^shut(d(o(wn?)?)?)?(\s|$)',
+]
+cisco_nxos = ['^install(\s|$)']
+```
+
+An invalid regular expression or an unknown device type stops Neteye at startup with a message naming the entry. Ping and traceroute build their own commands from validated values and are not meant to be restricted by these rules.
 
 ### Import Device Information
 Click **Import All Data** to pull the device's interface list, serial numbers, and ARP table into the database.

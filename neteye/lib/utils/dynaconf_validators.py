@@ -65,6 +65,9 @@ validators = [
     ),
     # Autodetect
     Validator("AUTO_DETECT_DEVICE_TYPES", is_type_of=list, default=[]),
+    # Deny command regexps: the keys and regexps are checked by DenyCommandRegexps
+    # in neteye/extensions.py, which can name the failing entry.
+    Validator("DENY_COMMAND_REGEXPS", is_type_of=dict, default={}),
     # History: If specific limits are provided, validate them as non-negative integers.
     # Note: Do not set 'required' or 'must_exist' here; we only validate when keys exist.
     *[Validator(history_validator, is_type_of=int, gte=0) for history_validator in HISTORY_VALIDATORS],

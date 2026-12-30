@@ -98,6 +98,17 @@ AUTO_DETECT_DEVICE_TYPES = [
     "paloalto_panos"
 ]
 
+# Commands users may not run: regexps searched in the command, case-insensitive.
+# Keys: "all" or a device type. Mistake prevention, not access control.
+# Setting this in settings.local.toml replaces the whole table. Keep it last in [default].
+[default.DENY_COMMAND_REGEXPS]
+all = [
+    '^rel(o(ad?)?)?(\s|$)',                  # reload
+    '^conf(i(g(u(re?)?)?)?)?(\s|$)',         # configure
+    '^(wr(i(te?)?)?\s+)?er(a(se?)?)?(\s|$)', # erase, write erase
+    ';',                                      # several commands on one line
+]
+
 [development]
 DEBUG = true
 LOG_LEVEL = 'DEBUG'
