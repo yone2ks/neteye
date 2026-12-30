@@ -96,6 +96,12 @@ class NodeResourceFilter(AuthenticatedResource):
         return nodes
 
 
+@nodes_api.errorhandler(InvalidCommandError)
+def handle_invalid_command(err):
+    """The command was refused before connecting (also DENY_COMMAND_REGEXPS)."""
+    return {"message": str(err)}, 400
+
+
 @nodes_api.errorhandler(ConnectionBusyError)
 def handle_connection_busy(err):
     """Another request is using the device's session: ask the client to retry."""
@@ -108,10 +114,7 @@ command_model = nodes_api.model('Command', {
 
 
 def _execute_command(execute):
-    try:
-        result = execute(api.payload["command"].strip(), current_user.email)
-    except InvalidCommandError as err:
-        abort(400, message=str(err))
+    result = execute(api.payload["command"].strip(), current_user.email)
     return jsonify(result)
 
 

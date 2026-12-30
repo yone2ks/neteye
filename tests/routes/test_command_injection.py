@@ -11,6 +11,7 @@ from neteye.lib.command_validation import (
     validate_command,
     validate_command_parameter,
 )
+from neteye.lib.deny_command_regexps import DenyCommandRegexps
 from neteye.node.models import Node
 from neteye.node.routes import try_connect_node
 
@@ -124,6 +125,50 @@ class TestFreeCommands:
         resp = auth_client.post(
             f"/api/nodes/{node_id}/raw_command", json={"command": "show clock\n"}
         )
+        assert resp.status_code == 200
+        assert sent == ["show clock"]
+
+
+class TestDenyCommandRegexps:
+    @pytest.fixture(autouse=True)
+    def deny_reload(self, monkeypatch):
+        monkeypatch.setattr(
+            "neteye.node.models.deny_command_regexps",
+            DenyCommandRegexps({"all": ["^reload"]}),
+        )
+
+    @pytest.mark.parametrize(
+        "route",
+        ["command", "raw_command", "netmiko", "raw_netmiko", "scrapli", "raw_scrapli"],
+    )
+    def test_web_denies_without_sending(self, app, auth_client, node_id, sent, route):
+        resp = auth_client.post(
+            f"/node/{node_id}/{route}", data={"command": "reload"}, follow_redirects=True
+        )
+        assert b"Command matches DENY_COMMAND_REGEXPS" in resp.data
+        assert sent == []
+        with app.app_context():
+            assert CommandHistory.query.filter_by(node_id=node_id).count() == 0
+
+    @pytest.mark.parametrize("route", ["command", "raw_command"])
+    def test_api_denies_with_400(self, auth_client, node_id, sent, route):
+        resp = auth_client.post(f"/api/nodes/{node_id}/{route}", json={"command": "reload"})
+        assert resp.status_code == 400
+        assert "DENY_COMMAND_REGEXPS" in resp.get_json()["message"]
+        assert sent == []
+
+    def test_api_import_denies_with_400(self, auth_client, node_id, sent, monkeypatch):
+        monkeypatch.setattr(
+            "neteye.node.models.deny_command_regexps",
+            DenyCommandRegexps({"all": ["^show inventory"]}),
+        )
+        resp = auth_client.post(f"/api/nodes/{node_id}/import/serial")
+        assert resp.status_code == 400
+        assert "DENY_COMMAND_REGEXPS" in resp.get_json()["message"]
+        assert sent == []
+
+    def test_other_commands_are_sent(self, auth_client, node_id, sent):
+        resp = auth_client.post(f"/node/{node_id}/raw_command", data={"command": "show clock"})
         assert resp.status_code == 200
         assert sent == ["show clock"]
 

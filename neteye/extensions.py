@@ -13,6 +13,7 @@ from neteye.lib.utils.dynaconf_validators import validators
 from neteye.api.routes import api_bp
 from neteye.lib.connection_pool.connection_pool import (
     ConnectionPool, checkout_timeouts_from_settings)
+from neteye.lib.deny_command_regexps import DenyCommandRegexps
 from neteye.lib.ntc_template_utils.ntc_template_utils import NtcTemplateUtils
 
 # sqlalchemy_continuum has no init_app pattern: make_versioned() must run at
@@ -45,3 +46,4 @@ connection_pool = ConnectionPool(
     is_alive_timeout=settings.CONNECTION_POOL_IS_ALIVE_TIMEOUT,
 )
 ntc_template_utils = NtcTemplateUtils(custom_dir=settings.CUSTOM_TEMPLATES_DIR)
+deny_command_regexps = DenyCommandRegexps(settings.DENY_COMMAND_REGEXPS)

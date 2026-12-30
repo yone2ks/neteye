@@ -1,5 +1,6 @@
 import functools
 import json
+import logging
 
 import napalm
 import netmiko
@@ -13,9 +14,11 @@ from sqlalchemy_utils import StringEncryptedType
 from sqlalchemy_utils.types.encrypted.encrypted_type import AesEngine
 
 from neteye.base.models import Base
-from neteye.extensions import connection_pool, db, ntc_template_utils, settings
+from neteye.extensions import (connection_pool, db, deny_command_regexps,
+                               ntc_template_utils, settings)
 from neteye.interface.models import Interface
 from neteye.lib.command_validation import validate_command
+from neteye.lib.deny_command_regexps import DeniedCommandError
 from neteye.lib.device_type_to_driver_mapping.device_type_to_driver_mapping import \
     DeviceTypeToDriverMapping
 from neteye.serial.models import Serial
@@ -23,11 +26,23 @@ from neteye.history.model_command_history import CommandHistory
 from neteye.lib.scrapli_utils import ScrapliCommunityHelper
 from neteye.lib.netmiko_utils.netmiko_autodetect_helper import detect_device_type
 
+logger = logging.getLogger(__name__)
+
+
 def reject_unsafe_command(func):
-    """Refuse text the device would not treat as one command, before connecting."""
+    """Refuse, before connecting, text the device would not treat as one
+    command and commands that match DENY_COMMAND_REGEXPS."""
     @functools.wraps(func)
     def wrapper(self, command, *args, **kwargs):
         validate_command(command)
+        try:
+            deny_command_regexps.validate(command, self.device_type)
+        except DeniedCommandError as err:
+            logger.warning(
+                "Denied command '%s' for node %s (%s): %s",
+                command, self.hostname, self.device_type, err,
+            )
+            raise
         return func(self, command, *args, **kwargs)
     return wrapper
 
