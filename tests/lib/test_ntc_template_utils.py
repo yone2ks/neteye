@@ -29,6 +29,11 @@ class TestNtcTemplateUtilsParse:
     def test_command_without_template_returns_empty_list(self, utils):
         assert utils.parse("cisco_ios", "show running-config", "hostname r1\n") == []
 
+    def test_output_rejected_by_template_returns_empty_list(self, utils):
+        """The template's Error rule raises TextFSMError; callers fall back to raw output."""
+        result = utils.parse("cisco_ios", "show inventory", "% Inventory is not available on this platform")
+        assert result == []
+
     def test_platform_mapping_applied(self, utils):
         # device_type "cisco_ios" should map through ntc_template_platform_mapping
         raw = ""

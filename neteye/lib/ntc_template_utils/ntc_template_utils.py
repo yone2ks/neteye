@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from ntc_templates.parse import ParsingException
 from ntc_templates.parse import parse_output as ntc_parse_output
+from textfsm import TextFSMError
 from neteye.lib.device_type_to_driver_mapping.device_type_to_driver_mapping import DeviceTypeToDriverMapping
 
 
@@ -87,6 +88,7 @@ class NtcTemplateUtils:
         # 2) Default resolution (env NET_TEXTFSM or package)
         try:
             return ntc_parse_output(platform=platform, command=command, data=data)
-        except ParsingException as err:
+        except (ParsingException, TextFSMError) as err:
+            # TextFSMError: the template's Error rule rejected the output.
             logger.debug("No parsed result for %r on %s: %s", command, platform, err)
             return []
