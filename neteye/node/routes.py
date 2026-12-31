@@ -322,6 +322,17 @@ def filter():
     return render_template("node/index.html", nodes=nodes)
 
 
+def _render_command_result(result, command, template="node/parsed_command.html"):
+    """Render parsed output with ``template``, or the raw output when it is a string.
+
+    ``node.command`` returns the device output as a string when ntc-templates
+    cannot parse it; the table templates expect a list of rows.
+    """
+    if isinstance(result, str):
+        return render_template("node/command.html", result=format_raw_output(result), command=command)
+    return render_template(template, result=result, command=command)
+
+
 @node_bp.route("/<id>/show+run")
 @auth_required()
 def show_run(id):
@@ -348,7 +359,7 @@ def show_inventory(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/parsed_command.html", result=result, command=command)
+        return _render_command_result(result, command)
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -364,7 +375,7 @@ def show_version(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/parsed_command.html", result=result, command=command)
+        return _render_command_result(result, command)
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -380,7 +391,7 @@ def show_ip_int_breif(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/parsed_command.html", result=result, command=command)
+        return _render_command_result(result, command)
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -396,7 +407,7 @@ def show_interfaces_description(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/parsed_command.html", result=result, command=command)
+        return _render_command_result(result, command)
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -412,7 +423,7 @@ def show_ip_arp(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/show_ip_arp.html", result=result, command=command)
+        return _render_command_result(result, command, "node/show_ip_arp.html")
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -428,7 +439,7 @@ def show_ip_route(id):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = node.command(command, current_user.email)
-        return render_template("node/show_ip_route.html", result=result, command=command)
+        return _render_command_result(result, command, "node/show_ip_route.html")
     except Exception as err:
         report_exception(err, f"Error executing '{command}' for node {id}")
         return redirect(url_for("node.show", id=id))
@@ -451,8 +462,8 @@ def _execute_user_command(id, execute, label, parsed):
             flash(f"Node with ID {id} not found", "danger")
             return redirect(url_for("node.index"))
         result = execute(node, command, current_user.email)
-        if parsed and not isinstance(result, str):
-            return render_template("node/parsed_command.html", result=result, command=command)
+        if parsed:
+            return _render_command_result(result, command)
         return render_template("node/command.html", result=format_raw_output(result), command=command)
     except InvalidCommandError as err:
         logger.warning("Rejected %s for node %s: %s", label, id, err)

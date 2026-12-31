@@ -198,3 +198,53 @@ def test_api_import_busy_device_returns_503(auth_client, sample_node, monkeypatc
     monkeypatch.setattr(node_imports, "import_serials", busy)
     resp = auth_client.post(f"/api/nodes/{sample_node}/import/serial")
     assert resp.status_code == 503
+
+
+class TestCommandButtons:
+    """Buttons show raw output when ntc-templates gives no table."""
+
+    TABLE_BUTTONS = [
+        "show+version", "show+inventory", "show+ip+int+brief", "show+interfaces+description",
+    ]
+
+    @pytest.fixture
+    def command_result(self, monkeypatch):
+        def set_result(result):
+            monkeypatch.setattr(Node, "command", lambda node, command, session_user=None: result)
+        return set_result
+
+    @pytest.mark.parametrize("path", TABLE_BUTTONS + ["show+ip+arp", "show+ip+route"])
+    def test_unparsed_output_is_shown_raw_and_escaped(self, auth_client, sample_node, command_result, path):
+        command_result("NAME: \"Chassis\", DESCR: <b>IOL</b>\n  PID: IOL")
+        resp = auth_client.get(f"/node/{sample_node}/{path}")
+        body = resp.get_data(as_text=True)
+        assert resp.status_code == 200
+        assert "<pre" in body
+        assert "&lt;b&gt;IOL&lt;/b&gt;" in body
+        assert "<b>IOL</b>" not in body
+        assert "\n  PID: IOL" in body
+
+    @pytest.mark.parametrize("path", TABLE_BUTTONS)
+    def test_parsed_output_is_shown_as_table(self, auth_client, sample_node, command_result, path):
+        command_result([{"name": "Chassis", "pid": "IOL"}])
+        body = auth_client.get(f"/node/{sample_node}/{path}").get_data(as_text=True)
+        assert "<th>name</th>" in body
+        assert "<td>IOL</td>" in body
+
+    def test_unparsable_device_output_is_shown_raw(self, auth_client, sample_node, monkeypatch):
+        """Real parse path: ntc-templates finds no rows, so the button shows the raw text."""
+
+        class FakeResponse(str):
+            @property
+            def result(self):  # scrapli returns an object with .result
+                return str(self)
+
+        class FakeConnection:
+            def send_command(self, command, *args, **kwargs):
+                return FakeResponse("% Inventory is not available on this platform")
+
+        monkeypatch.setattr("neteye.node.models.connection_pool", ConnectionPool())
+        monkeypatch.setattr(Node, "gen_connection", lambda self, driver_type: FakeConnection())
+        resp = auth_client.get(f"/node/{sample_node}/show+inventory")
+        assert resp.status_code == 200
+        assert "% Inventory is not available on this platform" in resp.get_data(as_text=True)
